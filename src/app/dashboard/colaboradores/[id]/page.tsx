@@ -15,6 +15,7 @@ import {
   reingresarColaborador,
   actualizarTipoContrato,
   actualizarMoneda,
+  actualizarFechaIngreso,
 } from "@/app/dashboard/actions";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,7 @@ const MENSAJES_OK: Record<string, string> = {
   reingreso: "Se reingresó al colaborador.",
   config: "Se actualizó el tipo de contrato del colaborador.",
   moneda: "Se actualizó la moneda del colaborador.",
+  ingreso: "Se actualizó la fecha de ingreso del colaborador.",
 };
 
 export default async function ColaboradorDetallePage({
@@ -165,6 +167,33 @@ export default async function ColaboradorDetallePage({
                 <option value="SEMANAL_5">Semanal — solo lunes a viernes (5 días)</option>
                 <option value="SEMANAL_4">Semanal — mes de 4 semanas exactas (÷4)</option>
               </select>
+            </div>
+            <SubmitButton className="px-4 py-2.5 rounded-lg bg-emerald text-[#eafaf3] text-sm font-medium" pendingText="Guardando…">
+              Guardar
+            </SubmitButton>
+          </form>
+        </section>
+      )}
+
+      {employee.active && (
+        <section className="bg-panel border border-line rounded-xl p-6 mb-8">
+          <h3 className="font-serif text-lg font-semibold mb-1">Fecha de ingreso</h3>
+          <p className="text-inkdim text-sm mb-4">
+            Corrígela si quedó mal al agregarlo (por ejemplo, si se dio de alta en Ceiba días después de su primer
+            día real de trabajo). Alimenta la antigüedad (tasa de indemnización por año, Art. 45 CT) y, si todavía no
+            tiene ninguna planilla aprobada, el prorrateo de sus provisiones desde el ingreso — corregirla NO
+            recalcula planillas ya aprobadas, esas quedan tal como se calcularon en su momento.
+          </p>
+          <form action={actualizarFechaIngreso} className="flex flex-wrap gap-3 items-end">
+            <input type="hidden" name="employeeId" value={employee.id} />
+            <div>
+              <label className="block text-xs text-inkdim mb-1.5">Fecha de ingreso</label>
+              <input
+                name="startDate"
+                type="date"
+                defaultValue={new Date(employee.startDate).toISOString().slice(0, 10)}
+                className="bg-[#12181a] border border-linestrong rounded-lg px-3.5 py-2.5 text-sm"
+              />
             </div>
             <SubmitButton className="px-4 py-2.5 rounded-lg bg-emerald text-[#eafaf3] text-sm font-medium" pendingText="Guardando…">
               Guardar

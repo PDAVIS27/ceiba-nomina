@@ -156,6 +156,31 @@ export async function actualizarMoneda(formData: FormData) {
 }
 
 /**
+ * Corrige la fecha de ingreso de un colaborador ya existente — por ejemplo,
+ * cuando se agregó al sistema días después de su primer día real de trabajo
+ * y quedó con la fecha en que se dio de alta en Ceiba en vez de su fecha de
+ * ingreso real. Esto alimenta la antigüedad (tasa de indemnización por año,
+ * Art. 45 CT) y, para un colaborador sin planillas aprobadas todavía, el
+ * prorrateo de provisiones desde su ingreso — así que vale la pena
+ * corregirla apenas se note el error, aunque no recalcula planillas ya
+ * aprobadas (esas quedan tal como se calcularon en su momento).
+ */
+export async function actualizarFechaIngreso(formData: FormData) {
+  const companyId = await requireCompanyId();
+  const employeeId = String(formData.get("employeeId") || "");
+  const employee = await getOwnEmployee(companyId, employeeId);
+  if (!employee) return;
+
+  const startDateRaw = String(formData.get("startDate") || "");
+  if (!startDateRaw) return;
+  const startDate = new Date(startDateRaw);
+  if (Number.isNaN(startDate.getTime())) return;
+
+  await prisma.employee.update({ where: { id: employeeId }, data: { startDate } });
+  redirect(`/dashboard/colaboradores/${employeeId}?ok=ingreso`);
+}
+
+/**
  * Cambia el tipo de contrato y/o si acumula prestaciones de un colaborador
  * ya existente — desde su página de detalle. No toca nada más (salario,
  * nombre, etc. se editan con la carga de Excel o directo en la base).
