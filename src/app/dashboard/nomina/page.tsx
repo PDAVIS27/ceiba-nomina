@@ -3,7 +3,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import SubmitButton from "@/components/SubmitButton";
 import { runPayroll, cargarPlanillaDesdeExcel, generarPreplanillaAguinaldo } from "@/app/dashboard/actions";
-import { balanceProvisiones } from "@/lib/provisiones";
+import { balanceProvisiones, corteCicloAguinaldo } from "@/lib/provisiones";
 import { formatMonto } from "@/lib/moneda";
 
 export const dynamic = "force-dynamic";
@@ -21,8 +21,15 @@ export default async function NominaPage({
     orderBy: { createdAt: "asc" },
   });
 
+  // El saldo que se sugiere pagar en diciembre se corta al 30 de noviembre
+  // del ciclo de aguinaldo (Ley 117), NUNCA hasta hoy — ver el comentario de
+  // corteCicloAguinaldo() en src/lib/provisiones.ts. Si generas esta
+  // preplanilla después del 1 de diciembre, los días que ya van de este mes
+  // no entran aquí: le corresponden al aguinaldo que se paga el diciembre
+  // SIGUIENTE, no a este.
+  const corteAguinaldo = corteCicloAguinaldo();
   const saldosAguinaldo = await Promise.all(
-    employees.map(async (e) => ({ id: e.id, saldo: (await balanceProvisiones(e.id)).aguinaldoSaldo }))
+    employees.map(async (e) => ({ id: e.id, saldo: (await balanceProvisiones(e.id, corteAguinaldo)).aguinaldoSaldo }))
   );
   const saldoPorEmpleado = new Map(saldosAguinaldo.map((s) => [s.id, s.saldo]));
   const hoyISO = new Date().toISOString().slice(0, 10);

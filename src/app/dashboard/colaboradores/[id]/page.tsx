@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { balanceProvisiones, TERMINATION_LABELS } from "@/lib/provisiones";
+import { balanceProvisiones, corteCicloAguinaldo, TERMINATION_LABELS } from "@/lib/provisiones";
 import { mesesEntre } from "@/lib/dateUtils";
 import { formatMonto } from "@/lib/moneda";
 import Link from "next/link";
@@ -64,6 +64,16 @@ export default async function ColaboradorDetallePage({
       include: { pagosPendientes: true },
     }),
   ]);
+
+  // El monto que se sugiere en "Registrar pago de aguinaldo" se corta al 30
+  // de noviembre del ciclo de aguinaldo (Ley 117), nunca hasta hoy — ver el
+  // comentario de corteCicloAguinaldo() en src/lib/provisiones.ts. El resto
+  // de esta página (tarjetas de saldo, histórico) sigue usando `balance`
+  // (hasta hoy / fecha de baja) sin tocar — ese sí debe reflejar lo
+  // realmente acumulado a la fecha, incluyendo días de este diciembre.
+  const balanceAguinaldoPago = employee.active
+    ? await balanceProvisiones(employee.id, corteCicloAguinaldo(hoy))
+    : balance;
 
   const antiguedadMeses = mesesEntre(new Date(employee.startDate), fechaCorte);
 
@@ -283,12 +293,16 @@ export default async function ColaboradorDetallePage({
           <div className="grid md:grid-cols-2 gap-4 mb-6">
             <section className="bg-panel border border-line rounded-xl p-6">
               <h3 className="font-serif text-lg font-semibold mb-3">Registrar pago de aguinaldo</h3>
-              <p className="text-inkdim text-sm mb-4">Normalmente se paga en diciembre. Esto reduce el saldo acumulado.</p>
+              <p className="text-inkdim text-sm mb-4">
+                Normalmente se paga en diciembre. Esto reduce el saldo acumulado. El monto sugerido corta al 30 de
+                noviembre (ciclo legal de aguinaldo) — no incluye los días que ya van de este diciembre, esos entran
+                en el aguinaldo del próximo año.
+              </p>
               <form action={pagarAguinaldo} className="flex flex-wrap gap-3 items-end">
                 <input type="hidden" name="employeeId" value={employee.id} />
                 <div>
                   <label className="block text-xs text-inkdim mb-1.5">Monto pagado (C$)</label>
-                  <input name="amount" type="number" min="0" step="0.01" defaultValue={balance.aguinaldoSaldo}
+                  <input name="amount" type="number" min="0" step="0.01" defaultValue={balanceAguinaldoPago.aguinaldoSaldo}
                     className="w-36 bg-[#12181a] border border-linestrong rounded-lg px-3.5 py-2.5 text-sm" />
                 </div>
                 <div>

@@ -94,9 +94,39 @@ export interface BalanceProvisiones {
 }
 
 /**
+ * Fecha de corte del CICLO DE AGUINALDO que corresponde pagar en diciembre
+ * (Ley No. 117, Ley del Salario por Décimo Tercer Mes — Art. 1/3/4). El año
+ * de aguinaldo va del 1 de diciembre al 30 de noviembre siguiente, y se paga
+ * dentro de los primeros 10 días de diciembre; NUNCA es el año calendario ni
+ * depende de la fecha de ingreso de cada colaborador.
+ *
+ * Esto es DISTINTO del corte "hasta hoy" que usa `balanceProvisiones()` por
+ * defecto (pensado para saber cuánto lleva acumulado un colaborador en
+ * cualquier momento, por ejemplo al liquidarlo) — aquí, al generar el pago
+ * de diciembre, los días que ya corrieron de ESTE diciembre (si lo generas
+ * el día 5, el 10, etc.) NO deben entrar en el aguinaldo que se paga ESTE
+ * diciembre: esos días ya pertenecen al ciclo que cierra el 30 de noviembre
+ * del año SIGUIENTE, y se le pagarán en la próxima planilla de aguinaldo.
+ * Si no se recortara así, un colaborador recién contratado (pocos días de
+ * antigüedad) sale más afectado: esos días de diciembre de más pesan mucho
+ * más como porcentaje de su aguinaldo todavía pequeño.
+ *
+ * Nunca se proyecta hacia el futuro: si hoy mismo es antes del 30 de
+ * noviembre de este ciclo, el corte es hoy (no tiene sentido "adelantar"
+ * días que el colaborador todavía no ha trabajado).
+ */
+export function corteCicloAguinaldo(hoy: Date = new Date()): Date {
+  const anioCiclo = hoy.getMonth() === 0 ? hoy.getFullYear() - 1 : hoy.getFullYear();
+  const finDeCiclo = new Date(anioCiclo, 10, 30); // 30 de noviembre (mes 10 = noviembre, 0-indexado)
+  return finDeCiclo < hoy ? finDeCiclo : hoy;
+}
+
+/**
  * Acumulado de provisiones de un colaborador hasta la fecha `hasta`
  * (por defecto, hoy). Para un colaborador dado de baja, pásale su fecha de
  * baja para "congelar" el cálculo ahí en vez de seguir corriendo hasta hoy.
+ * Para generar el PAGO de aguinaldo de diciembre específicamente, pásale
+ * `corteCicloAguinaldo()` en vez del default — ver su comentario arriba.
  */
 export async function balanceProvisiones(employeeId: string, hasta: Date = new Date()): Promise<BalanceProvisiones> {
   const [employee, payslips, movimientos] = await Promise.all([
