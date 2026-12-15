@@ -66,7 +66,7 @@ export default async function ColaboradoresPage() {
           href="/api/reporte-vacaciones"
           className="text-sm px-4 py-2 rounded-lg border border-linestrong hover:border-gold text-inkdim hover:text-gold transition-colors"
         >
-          ↓ Descargar reporte de vacaciones (Excel)
+          ↓ Descargar reporte de vacaciones (PDF)
         </a>
       </div>
 

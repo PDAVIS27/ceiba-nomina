@@ -783,3 +783,186 @@ export async function generarPDFListadoPago(datos: DatosListadoPagoPDF): Promise
 
   return pdf.save();
 }
+
+export interface FilaReporteVacaciones {
+  nombre: string;
+  puesto: string;
+  fechaIngreso: Date;
+  // Meses completos trabajados desde que ingresó hasta la fecha de corte
+  // (ver mesesEntre() en src/lib/dateUtils.ts) — es la base de la columna
+  // "Corresponde según CT", NO el acumulado real que lleva en Ceiba (ese es
+  // acumuladoDias).
+  mesesTrabajados: number;
+  acumuladoDias: number;
+  disfrutadoDias: number;
+  saldoDias: number;
+  saldoMonto: number;
+  moneda?: string | null;
+}
+
+export interface DatosReporteVacacionesPDF {
+  empresa: string;
+  generadoEl: Date;
+  filas: FilaReporteVacaciones[];
+}
+
+/**
+ * Reporte de vacaciones de toda la empresa, en PDF — pensado para revisar de
+ * un vistazo (o entregarle a un contador) el saldo de cada colaborador, con
+ * una columna de referencia que muestra cuánto correspondería según la ley
+ * (Art. 76-82 CT: 2.5 días por cada mes completo trabajado, 30 días al año)
+ * junto al acumulado real que lleva Ceiba — para poder contrastar los dos
+ * sin tener que hacer la cuenta a mano. En hoja horizontal (landscape) para
+ * que quepan todas las columnas con buen tamaño de letra.
+ */
+export async function generarPDFReporteVacaciones(datos: DatosReporteVacacionesPDF): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
+
+  // Letter en horizontal — más ancho para que quepan las 7 columnas de datos
+  // sin apretar demasiado la letra.
+  const pageWidth = PageSizes.Letter[1];
+  const pageHeight = PageSizes.Letter[0];
+  const margin = 40;
+  const tableLeft = margin;
+  const tableRight = pageWidth - margin;
+  const filaAlto = 20;
+
+  // Columnas: Colaborador | Puesto | Ingreso | Meses | Según CT (2.5/mes) |
+  // Acumulado (Ceiba) | Disfrutado | Saldo (días) | Saldo (monto)
+  const colColaborador = margin + 4;
+  const colPuesto = margin + 150;
+  const colIngreso = margin + 260;
+  const colMesesRight = margin + 345;
+  const colSegunCtRight = margin + 420;
+  const colAcumuladoRight = margin + 495;
+  const colDisfrutadoRight = margin + 565;
+  const colSaldoDiasRight = margin + 635;
+  const colSaldoMontoRight = tableRight;
+
+  let page = pdf.addPage([pageWidth, pageHeight]);
+  let y = pageHeight - margin;
+
+  function texto(t: string, x: number, yy: number, opts: { size?: number; bold?: boolean; color?: any } = {}) {
+    page.drawText(t, { x, y: yy, size: opts.size ?? 8.5, font: opts.bold ? fontBold : font, color: opts.color ?? INK });
+  }
+  function textoDer(t: string, xRight: number, yy: number, opts: { size?: number; bold?: boolean; color?: any } = {}) {
+    const size = opts.size ?? 8.5;
+    const f = opts.bold ? fontBold : font;
+    texto(t, xRight - f.widthOfTextAtSize(t, size), yy, opts);
+  }
+  function hline(x1: number, x2: number, yy: number, color = LINE, thickness = 0.75) {
+    page.drawLine({ start: { x: x1, y: yy }, end: { x: x2, y: yy }, thickness, color });
+  }
+  // Mismo patrón que ya usa generarPDFComprobanteIndividual() más arriba —
+  // parte un texto largo en varias líneas para que no se salga del margen.
+  function textoMultilinea(t: string, x: number, ancho: number, size = 7.5, color = DIM) {
+    const palabras = t.split(" ");
+    let linea = "";
+    for (const palabra of palabras) {
+      const prueba = linea ? `${linea} ${palabra}` : palabra;
+      if (font.widthOfTextAtSize(prueba, size) > ancho && linea) {
+        texto(linea, x, y, { size, color });
+        y -= size + 3;
+        linea = palabra;
+      } else {
+        linea = prueba;
+      }
+    }
+    if (linea) {
+      texto(linea, x, y, { size, color });
+      y -= size + 3;
+    }
+  }
+
+  function encabezadoColumnas() {
+    texto("Colaborador", colColaborador, y, { size: 7.5, bold: true, color: DIM });
+    texto("Puesto", colPuesto, y, { size: 7.5, bold: true, color: DIM });
+    texto("Ingreso", colIngreso, y, { size: 7.5, bold: true, color: DIM });
+    textoDer("Meses", colMesesRight, y, { size: 7.5, bold: true, color: DIM });
+    textoDer("Según CT", colSegunCtRight, y, { size: 7.5, bold: true, color: DIM });
+    textoDer("Acum. Ceiba", colAcumuladoRight, y, { size: 7.5, bold: true, color: DIM });
+    textoDer("Disfrutado", colDisfrutadoRight, y, { size: 7.5, bold: true, color: DIM });
+    textoDer("Saldo (días)", colSaldoDiasRight, y, { size: 7.5, bold: true, color: DIM });
+    textoDer("Saldo", colSaldoMontoRight, y, { size: 7.5, bold: true, color: DIM });
+    y -= 6;
+    hline(tableLeft, tableRight, y);
+    y -= filaAlto - 4;
+  }
+
+  function encabezado(primeraPagina: boolean) {
+    if (primeraPagina) {
+      dibujarLogoCeiba(page, margin, y + 4, 20);
+      texto("CEIBA", margin + 24, y - 8, { size: 16, bold: true, color: EMERALD });
+      textoDer(`Generado: ${datos.generadoEl.toLocaleString("es-NI")}`, tableRight, y + 5, { size: 8, color: DIM });
+      y -= 27;
+      texto("REPORTE DE VACACIONES", margin, y, { size: 12, bold: true, color: EMERALD });
+      y -= 16;
+      texto(datos.empresa, margin, y, { size: 10, bold: true });
+      y -= 13;
+      textoMultilinea(
+        "Según el Código del Trabajo de Nicaragua (Art. 76-82), un colaborador acumula 2.5 días de vacaciones por " +
+          "cada mes completo trabajado (30 días al año). La columna \"Según CT\" es esa referencia legal; \"Acum. " +
+          "Ceiba\" es lo que el sistema lleva acumulado de verdad según las planillas ya corridas — compáralas para " +
+          "revisar el saldo de cada colaborador.",
+        margin,
+        tableRight - margin
+      );
+      y -= 5;
+      hline(tableLeft, tableRight, y, INK, 1.2);
+      y -= 16;
+    } else {
+      dibujarLogoCeiba(page, margin, y + 8, 12);
+      texto(`${datos.empresa}  ·  Reporte de vacaciones`, margin + 16, y, { size: 9, bold: true, color: DIM });
+      y -= 10;
+      hline(tableLeft, tableRight, y);
+      y -= 14;
+    }
+    encabezadoColumnas();
+  }
+
+  function nuevaPagina() {
+    page = pdf.addPage([pageWidth, pageHeight]);
+    y = pageHeight - margin;
+    encabezado(false);
+  }
+
+  encabezado(true);
+
+  for (const f of datos.filas) {
+    if (y - filaAlto < margin + 30) {
+      nuevaPagina();
+    }
+
+    const segunCt = round2(f.mesesTrabajados * 2.5);
+    const saldoBajo = f.saldoDias < 0;
+
+    texto(f.nombre, colColaborador, y, { size: 8 });
+    texto(f.puesto, colPuesto, y, { size: 8 });
+    texto(f.fechaIngreso.toLocaleDateString("es-NI"), colIngreso, y, { size: 8 });
+    textoDer(`${f.mesesTrabajados}`, colMesesRight, y, { size: 8 });
+    textoDer(`${segunCt.toFixed(2)} d`, colSegunCtRight, y, { size: 8 });
+    textoDer(`${f.acumuladoDias.toFixed(2)} d`, colAcumuladoRight, y, { size: 8 });
+    textoDer(`${f.disfrutadoDias.toFixed(2)} d`, colDisfrutadoRight, y, { size: 8 });
+    textoDer(`${f.saldoDias.toFixed(2)} d`, colSaldoDiasRight, y, {
+      size: 8,
+      bold: true,
+      color: saldoBajo ? GOLD : INK,
+    });
+    textoDer(money(f.saldoMonto, f.moneda), colSaldoMontoRight, y, { size: 8, bold: true, color: EMERALD });
+    y -= filaAlto;
+  }
+
+  hline(tableLeft, tableRight, y + filaAlto - 4, INK, 1);
+  y -= 16;
+  if (y < margin + 10) nuevaPagina();
+  texto(
+    `Total: ${datos.filas.length} colaborador${datos.filas.length === 1 ? "" : "es"} activo${datos.filas.length === 1 ? "" : "s"}.`,
+    margin,
+    y,
+    { size: 8, color: DIM }
+  );
+
+  return pdf.save();
+}
