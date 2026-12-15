@@ -297,6 +297,7 @@ export async function runPayroll(formData: FormData) {
     const viaticos = Number(formData.get(`via_${e.id}`) || 0);
     const otrasDeducciones = Math.max(Number(formData.get(`otrasDed_${e.id}`)) || 0, 0);
     const otrasDeduccionesConcepto = String(formData.get(`otrasDedMotivo_${e.id}`) || "").trim() || null;
+    const vacacionesDisfrutadasDias = Math.max(Number(formData.get(`vacTomadas_${e.id}`)) || 0, 0);
     const antiguedadMeses = mesesEntre(new Date(e.startDate), hoy);
     const monedaEmpleado = e.moneda === "USD" ? "USD" : "NIO";
     const periodicidadEmpleado = leerPeriodicidadPorEmpleado(formData, e.id, validarPeriodicidad(e.periodicidad));
@@ -316,6 +317,7 @@ export async function runPayroll(formData: FormData) {
       periodicidad: periodicidadEmpleado,
       moneda: monedaEmpleado,
       tipoCambio,
+      vacacionesDisfrutadasDias,
     });
 
     return { e, d, periodicidadEmpleado };
@@ -338,7 +340,10 @@ export async function runPayroll(formData: FormData) {
       viaticos: d.viaticos,
       provisionAguinaldo: d.provisionAguinaldo,
       provisionVacaciones: d.provisionVacaciones,
+      diasVacaciones: d.diasVacaciones,
       provisionIndemnizacion: d.provisionIndemnizacion,
+      vacacionesDisfrutadasDias: d.vacacionesDisfrutadasDias,
+      vacacionesDisfrutadasMonto: d.vacacionesDisfrutadasMonto,
       otrasDeducciones: d.otrasDeducciones,
       otrasDeduccionesConcepto: d.otrasDeduccionesConcepto,
       inssLaboral: d.inssLaboral,
@@ -492,6 +497,7 @@ export async function cargarPlanillaDesdeExcel(formData: FormData) {
         periodicidad: f._periodicidad,
         moneda: f._moneda,
         tipoCambio,
+        vacacionesDisfrutadasDias: f.vacacionesDisfrutadasDias,
       });
       return {
         periodId: period.id,
@@ -504,7 +510,10 @@ export async function cargarPlanillaDesdeExcel(formData: FormData) {
         viaticos: d.viaticos,
         provisionAguinaldo: d.provisionAguinaldo,
         provisionVacaciones: d.provisionVacaciones,
+        diasVacaciones: d.diasVacaciones,
         provisionIndemnizacion: d.provisionIndemnizacion,
+        vacacionesDisfrutadasDias: d.vacacionesDisfrutadasDias,
+        vacacionesDisfrutadasMonto: d.vacacionesDisfrutadasMonto,
         otrasDeducciones: d.otrasDeducciones,
         otrasDeduccionesConcepto: d.otrasDeduccionesConcepto,
         inssLaboral: d.inssLaboral,
@@ -564,10 +573,34 @@ export async function aprobarPlanilla(formData: FormData) {
         ),
     ]);
   } else {
-    await prisma.payrollPeriod.update({
-      where: { id: periodId },
-      data: { status: "APROBADA", approvedAt: new Date() },
-    });
+    // Si algún comprobante de este período (normal, no aguinaldo) trae días
+    // de "vacaciones disfrutadas" itemizados (ver calcularPeriodo() en
+    // src/lib/payroll.ts), al aprobar se descuentan automáticamente del
+    // saldo acumulado de días — mismo mecanismo (ProvisionMovement tipo
+    // VACACIONES, con `dias`) que ya usa "Registrar vacaciones tomadas" a
+    // mano, para no tener también que registrarlas ahí por separado (si se
+    // hacen las dos cosas para el mismo período, el saldo quedaría
+    // descontado dos veces).
+    await prisma.$transaction([
+      prisma.payrollPeriod.update({
+        where: { id: periodId },
+        data: { status: "APROBADA", approvedAt: new Date() },
+      }),
+      ...period.payslips
+        .filter((ps) => Number(ps.vacacionesDisfrutadasDias) > 0)
+        .map((ps) =>
+          prisma.provisionMovement.create({
+            data: {
+              employeeId: ps.employeeId,
+              companyId,
+              tipo: "VACACIONES",
+              amount: ps.vacacionesDisfrutadasMonto,
+              dias: ps.vacacionesDisfrutadasDias,
+              note: `Vacaciones disfrutadas en planilla — período "${period.label}"`,
+            },
+          })
+        ),
+    ]);
   }
 
   redirect(`/dashboard/historicos?periodo=${periodId}`);
@@ -640,7 +673,10 @@ export async function generarPreplanillaAguinaldo(formData: FormData) {
       viaticos: 0,
       provisionAguinaldo: 0,
       provisionVacaciones: 0,
+      diasVacaciones: 0,
       provisionIndemnizacion: 0,
+      vacacionesDisfrutadasDias: 0,
+      vacacionesDisfrutadasMonto: 0,
       otrasDeducciones: 0,
       inssLaboral: 0,
       irMensual: 0,

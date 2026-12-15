@@ -254,7 +254,29 @@ model Payslip {
   viaticos               Decimal @default(0) @db.Decimal(12, 2)
   provisionAguinaldo     Decimal @default(0) @db.Decimal(12, 2)
   provisionVacaciones    Decimal @default(0) @db.Decimal(12, 2)
+  // Días de vacaciones acumulados en ESTE período (independiente del
+  // salario — 1/12 de los días del período, Art. 76-82 CT: 2.5 días por mes
+  // trabajado). Es el equivalente en DÍAS de `provisionVacaciones` (que es
+  // el equivalente en CÓRDOBAS de lo mismo) — se guardan los dos porque el
+  // negocio necesita saber tanto cuánto le debe en plata como cuántos días
+  // puede tomarse, y ese segundo número no se puede reconstruir de forma
+  // confiable a partir del primero si el salario cambió entre medio.
+  diasVacaciones         Decimal @default(0) @db.Decimal(6, 2)
   provisionIndemnizacion Decimal @default(0) @db.Decimal(12, 2)
+  // Días de vacaciones YA ACUMULADAS que el colaborador disfrutó durante
+  // ESTE período (Art. 76-82 CT — siguen contando como tiempo efectivo de
+  // trabajo, por eso NO afectan totalGravable/INSS/IR ni las provisiones de
+  // arriba, que se calculan igual sobre el período completo). Se usan solo
+  // para (a) mostrar una línea "Vacaciones disfrutadas" separada de
+  // "Salario base" en la nómina/PDF y (b) descontar automáticamente del
+  // saldo acumulado de días (ver diasVacaciones arriba) al aprobar la
+  // planilla — ver aprobarPlanilla() en actions.ts.
+  vacacionesDisfrutadasDias  Decimal @default(0) @db.Decimal(6, 2)
+  // Monto correspondiente a esos días, al salario diario completo
+  // (grossSalary / 30) — mismo monto que ya está incluido dentro de
+  // `grossSalary`/netPay de siempre, guardado aparte solo para poder
+  // itemizarlo en la nómina/PDF sin tener que recalcularlo después.
+  vacacionesDisfrutadasMonto Decimal @default(0) @db.Decimal(12, 2)
   // Descuento adicional que decide el negocio, sin base legal (error de pago,
   // falta, llegada tardía, etc.) — se resta del neto a pagar, pero NO forma
   // parte de la base gravable de INSS/IR (esas retenciones son solo de ley).

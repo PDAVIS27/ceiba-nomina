@@ -197,6 +197,17 @@ export function provisionVacacionesPorDias(salarioMensual: number, dias: number)
 }
 
 /**
+ * Equivalente en DÍAS (no en córdobas) de lo mismo que calcula
+ * `provisionVacacionesPorDias()` — 1/12 de los días trabajados (Art. 76-82
+ * CT: 30 días de vacaciones por cada 360 días trabajados). Independiente del
+ * salario: sirve para saber cuántos días puede TOMARSE el colaborador, no
+ * cuánto le corresponde en plata si se le pagaran en vez de disfrutarlas.
+ */
+export function diasVacacionesPorDias(dias: number): number {
+  return round2(Math.max(dias, 0) / 12);
+}
+
+/**
  * Indemnización por antigüedad para un tramo de días, usando la tasa del año
  * de antigüedad vigente AL INICIAR ese tramo (30 días/año los primeros 3
  * años, 20 días/año del 4 al 6, nada después del año 6). Asume que el tramo
@@ -233,7 +244,18 @@ export interface DesglosePeriodo {
   irMensual: number;
   provisionAguinaldo: number;
   provisionVacaciones: number;
+  // Equivalente en días de `provisionVacaciones` — ver diasVacacionesPorDias().
+  diasVacaciones: number;
   provisionIndemnizacion: number;
+  // Días de este período que el colaborador tomó como vacaciones ya
+  // disfrutadas (no acumuladas) — ver el parámetro `vacacionesDisfrutadasDias`
+  // más abajo para el porqué no afecta totalGravable/INSS/IR/provisiones.
+  vacacionesDisfrutadasDias: number;
+  // Monto correspondiente a esos días, al salario diario completo
+  // (salarioMensualReferencia / 30) — ya incluido dentro de `bruto`, se
+  // devuelve aparte solo para que la nómina/PDF lo muestre como línea
+  // separada ("Vacaciones disfrutadas"), restado de la línea "Salario base".
+  vacacionesDisfrutadasMonto: number;
   totalDevengado: number;
   otrasDeducciones: number;
   otrasDeduccionesConcepto: string | null;
@@ -363,6 +385,18 @@ export function calcularPeriodo(params: {
   // activarlo a mano para un colaborador de servicios profesionales al que,
   // en la práctica, sí le reconoce esas prestaciones.
   acumulaPrestaciones?: boolean;
+  // Días de ESTE período que el colaborador disfrutó como vacaciones ya
+  // acumuladas (no un período adicional de descanso: Art. 76-82 CT, siguen
+  // contando como tiempo efectivo de trabajo para efectos de ley). Se
+  // clampa a [0, diasDelPeriodo] — no puede ser más días de los que tiene el
+  // período. NO cambia totalGravable, inssLaboral, irMensual ni ninguna de
+  // las tres provisiones (aguinaldo/vacaciones/indemnización): esas siguen
+  // calculándose sobre el período completo, igual que si no se hubiera
+  // tomado vacaciones — solo cambia cómo se ITEMIZA el mismo total ya
+  // calculado (ver vacacionesDisfrutadasMonto). El monto correspondiente se
+  // descuenta del saldo acumulado de días de vacaciones al aprobar la
+  // planilla (ver aprobarPlanilla() en actions.ts), no aquí.
+  vacacionesDisfrutadasDias?: number;
 }): DesglosePeriodo {
   const salarioMensualReferencia = params.bruto;
   const horasExtraCantidad = params.horasExtraCantidad || 0;
@@ -400,6 +434,18 @@ export function calcularPeriodo(params: {
   // retroactivos, viáticos y otras deducciones ya vienen como montos de ESTE
   // período (así lo pide la plantilla de Excel), no se tocan.
   const baseSalarialDelPeriodo = round2(salarioMensualReferencia * (diasDelPeriodo / 30));
+  // Clampado a [0, diasDelPeriodo] — nunca más días de vacaciones disfrutadas
+  // que días tiene el período, ni negativo.
+  const vacacionesDisfrutadasDias = Math.min(
+    Math.max(params.vacacionesDisfrutadasDias || 0, 0),
+    diasDelPeriodo,
+  );
+  // Mismo salario diario completo que usa registrarVacacionesTomadas() en
+  // actions.ts (salario/30 × días) — así "Salario base" + "Vacaciones
+  // disfrutadas" siguen sumando exactamente baseSalarialDelPeriodo, sin
+  // diferencias de redondeo frente al total ya calculado arriba.
+  const vacacionesDisfrutadasMonto =
+    vacacionesDisfrutadasDias > 0 ? round2((salarioMensualReferencia / 30) * vacacionesDisfrutadasDias) : 0;
   // Cuántos de estos períodos hay en un año — para proyectar la expectativa
   // anual de renta sobre la que se aplica la tarifa progresiva del Art. 23 (o
   // el 10% fijo), igual que ya se hacía para un mes, pero generalizado.
@@ -470,6 +516,7 @@ export function calcularPeriodo(params: {
 
   const provAguinaldo = acumulaPrestaciones ? provisionAguinaldoPorDias(salarioMensualReferencia, diasDelPeriodo) : 0;
   const provVacaciones = acumulaPrestaciones ? provisionVacacionesPorDias(salarioMensualReferencia, diasDelPeriodo) : 0;
+  const diasVacaciones = acumulaPrestaciones ? diasVacacionesPorDias(diasDelPeriodo) : 0;
   const provIndemnizacion = acumulaPrestaciones
     ? provisionIndemnizacionPorDias(salarioMensualReferencia, antiguedadMeses, diasDelPeriodo)
     : 0;
@@ -499,7 +546,10 @@ export function calcularPeriodo(params: {
     irMensual,
     provisionAguinaldo: provAguinaldo,
     provisionVacaciones: provVacaciones,
+    diasVacaciones,
     provisionIndemnizacion: provIndemnizacion,
+    vacacionesDisfrutadasDias,
+    vacacionesDisfrutadasMonto,
     totalDevengado,
     otrasDeducciones,
     otrasDeduccionesConcepto,

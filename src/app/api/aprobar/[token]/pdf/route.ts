@@ -40,6 +40,8 @@ export async function GET(_req: Request, { params }: { params: { token: string }
       viaticos: Number(ps.viaticos),
       otrasDeducciones: Number(ps.otrasDeducciones),
       otrasDeduccionesConcepto: ps.otrasDeduccionesConcepto,
+      vacacionesDisfrutadasDias: Number(ps.vacacionesDisfrutadasDias),
+      vacacionesDisfrutadasMonto: Number(ps.vacacionesDisfrutadasMonto),
       inss: Number(ps.inssLaboral),
       ir: Number(ps.irMensual),
       neto: Number(ps.netPay),

@@ -26,6 +26,7 @@ import {
   calcularHorasExtra,
   provisionAguinaldoPorDias,
   provisionVacacionesPorDias,
+  diasVacacionesPorDias,
   provisionIndemnizacionPorDias,
   RETENCION_SERVICIOS_PROFESIONALES,
   type TipoContratoKey,
@@ -83,6 +84,15 @@ export interface BalanceProvisiones {
   vacacionesAcumulado: number;
   vacacionesTomado: number;
   vacacionesSaldo: number;
+  // Lo mismo que vacacionesAcumulado/Tomado/Saldo, pero en DÍAS en vez de
+  // córdobas — para saber cuántos días puede tomarse el colaborador, no solo
+  // cuánto le corresponde en plata (ver diasVacacionesPorDias() en
+  // src/lib/payroll.ts). vacacionesTomado ya viene del campo `dias` que
+  // registrarVacacionesTomadas() guarda directo en el ProvisionMovement, no
+  // de reconstruirlo a partir del monto pagado.
+  vacacionesDiasAcumulado: number;
+  vacacionesDiasTomado: number;
+  vacacionesDiasSaldo: number;
   // Total acumulado a la fecha de corte — es lo que se pagaría por
   // indemnización SI la baja aplicara (ver aplicaIndemnizacionPorTipo).
   indemnizacionAcumulada: number;
@@ -136,6 +146,7 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
       select: {
         provisionAguinaldo: true,
         provisionVacaciones: true,
+        diasVacaciones: true,
         provisionIndemnizacion: true,
         createdAt: true,
         period: { select: { periodEnd: true } },
@@ -146,6 +157,7 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
 
   const aguinaldoDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.provisionAguinaldo), 0));
   const vacacionesDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.provisionVacaciones), 0));
+  const vacacionesDiasDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.diasVacaciones), 0));
   const indemnizacionDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.provisionIndemnizacion), 0));
 
   // Prorrateo del tramo final: desde el día siguiente al fin de la última
@@ -155,6 +167,7 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
   let diasProrrateados = 0;
   let aguinaldoProrrateo = 0;
   let vacacionesProrrateo = 0;
+  let vacacionesDiasProrrateo = 0;
   let indemnizacionProrrateo = 0;
 
   // Employee.acumulaPrestaciones decide, sin importar el tipo de contrato
@@ -179,6 +192,7 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
         diasProrrateados = dias;
         aguinaldoProrrateo = provisionAguinaldoPorDias(salario, dias);
         vacacionesProrrateo = provisionVacacionesPorDias(salario, dias);
+        vacacionesDiasProrrateo = diasVacacionesPorDias(dias);
         indemnizacionProrrateo = provisionIndemnizacionPorDias(salario, mesesAlIniciarTramo, dias);
       }
     }
@@ -186,6 +200,7 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
 
   const aguinaldoAcumulado = round2(aguinaldoDePlanillas + aguinaldoProrrateo);
   const vacacionesAcumulado = round2(vacacionesDePlanillas + vacacionesProrrateo);
+  const vacacionesDiasAcumulado = round2(vacacionesDiasDePlanillas + vacacionesDiasProrrateo);
   const indemnizacionAcumulada = round2(indemnizacionDePlanillas + indemnizacionProrrateo);
 
   const aguinaldoPagado = round2(
@@ -193,6 +208,12 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
   );
   const vacacionesTomado = round2(
     movimientos.filter((m) => m.tipo === "VACACIONES").reduce((a, m) => a + Number(m.amount), 0)
+  );
+  // El campo `dias` ya se guarda directo en cada ProvisionMovement de
+  // vacaciones (ver registrarVacacionesTomadas() en actions.ts) — se suma
+  // tal cual, sin reconstruirlo a partir del monto pagado.
+  const vacacionesDiasTomado = round2(
+    movimientos.filter((m) => m.tipo === "VACACIONES").reduce((a, m) => a + Number(m.dias ?? 0), 0)
   );
 
   return {
@@ -203,6 +224,9 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
     vacacionesAcumulado,
     vacacionesTomado,
     vacacionesSaldo: round2(Math.max(0, vacacionesAcumulado - vacacionesTomado)),
+    vacacionesDiasAcumulado,
+    vacacionesDiasTomado,
+    vacacionesDiasSaldo: round2(Math.max(0, vacacionesDiasAcumulado - vacacionesDiasTomado)),
     indemnizacionAcumulada,
     diasProrrateados,
   };

@@ -15,6 +15,13 @@ export interface FilaPDF {
   viaticos: number;
   otrasDeducciones?: number;
   otrasDeduccionesConcepto?: string | null;
+  // Días/monto de vacaciones YA ACUMULADAS disfrutadas en este período (ver
+  // Payslip.vacacionesDisfrutadasDias/Monto) — cuando vienen, la línea
+  // "Salario base" se muestra reducida por ese monto y se agrega una línea
+  // aparte "Vacaciones disfrutadas", al mismo salario diario, sin cambiar el
+  // total (ver calcularPeriodo() en src/lib/payroll.ts).
+  vacacionesDisfrutadasDias?: number;
+  vacacionesDisfrutadasMonto?: number;
   inss: number;
   ir: number;
   neto: number;
@@ -60,6 +67,11 @@ export async function generarPDFComprobanteIndividual(datos: {
   viaticos: number;
   otrasDeducciones?: number;
   otrasDeduccionesConcepto?: string | null;
+  // Días/monto de vacaciones YA ACUMULADAS disfrutadas en este período — ver
+  // el comentario de FilaPDF más abajo. Cuando vienen, "Salario bruto" se
+  // itemiza en dos líneas en vez de una.
+  vacacionesDisfrutadasDias?: number;
+  vacacionesDisfrutadasMonto?: number;
   inss: number;
   ir: number;
   neto: number;
@@ -114,7 +126,14 @@ export async function generarPDFComprobanteIndividual(datos: {
 
   texto("INGRESOS", margin, y, { size: 7.5, bold: true, color: EMERALD });
   y -= 14;
-  fila("Salario bruto", money(datos.bruto, datos.moneda));
+  const vacDiasInd = datos.vacacionesDisfrutadasDias ?? 0;
+  const vacMontoInd = datos.vacacionesDisfrutadasMonto ?? 0;
+  if (vacDiasInd > 0) {
+    fila("Salario base", money(datos.bruto - vacMontoInd, datos.moneda));
+    fila(`Vacaciones disfrutadas (${vacDiasInd}d)`, money(vacMontoInd, datos.moneda));
+  } else {
+    fila("Salario bruto", money(datos.bruto, datos.moneda));
+  }
   if (datos.horasExtraMonto > 0) fila(`Horas extra (${datos.horasExtraCantidad}h)`, money(datos.horasExtraMonto, datos.moneda));
   if (datos.comisiones > 0) fila("Comisiones", money(datos.comisiones, datos.moneda));
   if (datos.retroactivos > 0) fila("Retroactivos", money(datos.retroactivos, datos.moneda));
@@ -500,9 +519,16 @@ export async function generarPDFPreplanilla(datos: DatosPreplanillaPDF): Promise
     // Conceptos que forman parte de esta liquidación de período (se omiten
     // los que no aplican, para no llenar el comprobante de ceros).
     type Concepto = { nombre: string; cantidad?: string; asignacion?: number; deduccion?: number };
+    const vacDias = f.vacacionesDisfrutadasDias ?? 0;
+    const vacMonto = f.vacacionesDisfrutadasMonto ?? 0;
     const conceptos: Concepto[] = esAguinaldo
       ? [{ nombre: "Aguinaldo (exento de INSS/IR — Art. 97 CT)", asignacion: f.bruto }]
-      : [{ nombre: "Salario base", asignacion: f.bruto }];
+      : vacDias > 0
+        ? [
+            { nombre: "Salario base", asignacion: round2(f.bruto - vacMonto) },
+            { nombre: "Vacaciones disfrutadas", cantidad: `${vacDias} d`, asignacion: vacMonto },
+          ]
+        : [{ nombre: "Salario base", asignacion: f.bruto }];
     if (!esAguinaldo) {
       if (f.horasExtraMonto > 0) {
         conceptos.push({ nombre: "Horas extra", cantidad: `${f.horasExtraCantidad} h`, asignacion: f.horasExtraMonto });

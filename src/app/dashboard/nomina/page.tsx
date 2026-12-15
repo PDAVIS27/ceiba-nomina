@@ -127,6 +127,7 @@ export default async function NominaPage({
                   <th className="pb-2 text-right">Comisiones</th>
                   <th className="pb-2 text-right">Retroactivos</th>
                   <th className="pb-2 text-right">Viáticos</th>
+                  <th className="pb-2 text-right">Vacaciones tomadas (días)</th>
                   <th className="pb-2 text-right">Otras deducciones</th>
                   <th className="pb-2">Motivo</th>
                 </tr>
@@ -174,6 +175,11 @@ export default async function NominaPage({
                     <td className="py-2.5 text-right">
                       <input name={`via_${e.id}`} type="number" min="0" step="1" defaultValue="0"
                         className="w-28 bg-[#12181a] border border-linestrong rounded-lg px-2.5 py-1.5 text-sm text-right" />
+                    </td>
+                    <td className="py-2.5 text-right">
+                      <input name={`vacTomadas_${e.id}`} type="number" min="0" step="0.5" defaultValue="0"
+                        title="Días de vacaciones ya acumuladas que disfrutó en este período — se itemiza aparte en la nómina y se descuenta del saldo al aprobar."
+                        className="w-24 bg-[#12181a] border border-linestrong rounded-lg px-2.5 py-1.5 text-sm text-right" />
                     </td>
                     <td className="py-2.5 text-right">
                       <input name={`otrasDed_${e.id}`} type="number" min="0" step="1" defaultValue="0"

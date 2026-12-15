@@ -240,6 +240,11 @@ export default async function ColaboradorDetallePage({
           movido={balance.vacacionesTomado}
           movidoLabel="tomado"
           moneda={employee.moneda}
+          dias={{
+            saldo: balance.vacacionesDiasSaldo,
+            acumulado: balance.vacacionesDiasAcumulado,
+            movido: balance.vacacionesDiasTomado,
+          }}
         />
         <div className="bg-panel border border-line rounded-xl px-5 py-5">
           <div className="text-inkfaint text-[11px] uppercase font-mono tracking-wide">Indemnización acumulada</div>
@@ -272,6 +277,7 @@ export default async function ColaboradorDetallePage({
                 <th className="pb-2">Período</th>
                 <th className="pb-2 text-right">Aguinaldo</th>
                 <th className="pb-2 text-right">Vacaciones</th>
+                <th className="pb-2 text-right">Días vacaciones</th>
                 <th className="pb-2 text-right">Indemnización</th>
               </tr>
             </thead>
@@ -281,6 +287,7 @@ export default async function ColaboradorDetallePage({
                   <td className="py-2.5">{ps.period.label}</td>
                   <td className="py-2.5 text-right font-mono">{money(Number(ps.provisionAguinaldo), ps.moneda)}</td>
                   <td className="py-2.5 text-right font-mono">{money(Number(ps.provisionVacaciones), ps.moneda)}</td>
+                  <td className="py-2.5 text-right font-mono text-gold">{Number(ps.diasVacaciones).toFixed(2)}</td>
                   <td className="py-2.5 text-right font-mono">{money(Number(ps.provisionIndemnizacion), ps.moneda)}</td>
                 </tr>
               ))}
@@ -347,7 +354,10 @@ export default async function ColaboradorDetallePage({
 
             <section className="bg-panel border border-line rounded-xl p-6">
               <h3 className="font-serif text-lg font-semibold mb-3">Registrar vacaciones tomadas</h3>
-              <p className="text-inkdim text-sm mb-4">El monto se calcula con el salario actual (salario ÷ 30 × días).</p>
+              <p className="text-inkdim text-sm mb-4">
+                El monto se calcula con el salario actual (salario ÷ 30 × días). Tiene{" "}
+                <strong>{balance.vacacionesDiasSaldo.toFixed(2)} días</strong> de saldo acumulado.
+              </p>
               <form action={registrarVacacionesTomadas} className="flex flex-wrap gap-3 items-end">
                 <input type="hidden" name="employeeId" value={employee.id} />
                 <div>
@@ -527,6 +537,7 @@ function ProvStat({
   movido,
   movidoLabel,
   moneda,
+  dias,
 }: {
   label: string;
   saldo: number;
@@ -534,6 +545,10 @@ function ProvStat({
   movido: number;
   movidoLabel: string;
   moneda?: string | null;
+  // Para Vacaciones: el mismo saldo/acumulado/movido pero en DÍAS (no en
+  // plata) — cuántos días puede tomarse el colaborador, no solo cuánto le
+  // corresponde en córdobas. Omite esta prop para los demás (Aguinaldo).
+  dias?: { saldo: number; acumulado: number; movido: number };
 }) {
   return (
     <div className="bg-panel border border-line rounded-xl px-5 py-5">
@@ -542,6 +557,12 @@ function ProvStat({
       <div className="text-xs text-inkdim mt-1">
         {money(acumulado, moneda)} acumulado · {money(movido, moneda)} {movidoLabel}
       </div>
+      {dias && (
+        <div className="text-xs text-gold mt-2 pt-2 border-t border-line">
+          {dias.saldo.toFixed(2)} día{dias.saldo === 1 ? "" : "s"} de saldo — {dias.acumulado.toFixed(2)} acumulados ·{" "}
+          {dias.movido.toFixed(2)} tomados
+        </div>
+      )}
     </div>
   );
 }

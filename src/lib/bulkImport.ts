@@ -13,6 +13,11 @@ export interface FilaImportada {
   retroactivos: number;
   otrasDeducciones: number;
   otrasDeduccionesConcepto: string | null;
+  // Días de vacaciones YA ACUMULADAS que el colaborador disfrutó durante
+  // este período — opcional, 0 si la columna no viene en el archivo. Se
+  // itemizan aparte en la nómina/PDF y se descuentan del saldo acumulado al
+  // aprobar el período (ver calcularPeriodo() y aprobarPlanilla()).
+  vacacionesDisfrutadasDias: number;
   startDate: Date | null; // null = mantener la que ya tenía / hoy si es nueva
 }
 
@@ -41,6 +46,9 @@ const ALIAS = {
   otrasDeduccionesConcepto: [
     "motivo de otras deducciones", "motivo otras deducciones", "motivo de la deduccion", "motivo deduccion",
   ],
+  vacacionesDisfrutadasDias: [
+    "vacaciones tomadas (dias)", "vacaciones disfrutadas (dias)", "dias de vacaciones", "vacaciones tomadas", "vacaciones disfrutadas",
+  ],
   startDate: ["fecha de ingreso (aaaa-mm-dd)", "fecha de ingreso", "fecha ingreso", "fecha"],
 } as const;
 
@@ -60,6 +68,7 @@ const NOMBRE_LEGIBLE: Record<Campo, string> = {
   retroactivos: "Retroactivos",
   otrasDeducciones: "Otras deducciones",
   otrasDeduccionesConcepto: "Motivo de otras deducciones",
+  vacacionesDisfrutadasDias: "Vacaciones tomadas (días)",
   startDate: "Fecha de ingreso",
 };
 
@@ -171,6 +180,7 @@ export function parsearExcelColaboradores(buffer: ArrayBuffer): ResultadoImporta
       retroactivos: numero(get("retroactivos")),
       otrasDeducciones,
       otrasDeduccionesConcepto: otrasDeducciones > 0 ? (otrasDeduccionesConcepto || null) : null,
+      vacacionesDisfrutadasDias: Math.max(numero(get("vacacionesDisfrutadasDias")), 0),
       startDate,
     });
   }
