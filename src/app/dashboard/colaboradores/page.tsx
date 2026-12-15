@@ -60,7 +60,15 @@ export default async function ColaboradoresPage() {
 
   return (
     <div>
-      <h1 className="font-serif text-3xl font-semibold mb-8">Colaboradores</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
+        <h1 className="font-serif text-3xl font-semibold">Colaboradores</h1>
+        <a
+          href="/api/reporte-vacaciones"
+          className="text-sm px-4 py-2 rounded-lg border border-linestrong hover:border-gold text-inkdim hover:text-gold transition-colors"
+        >
+          ↓ Descargar reporte de vacaciones (Excel)
+        </a>
+      </div>
 
       <section className="bg-panel border border-line rounded-xl p-6 mb-6">
         <h3 className="font-serif text-lg font-semibold mb-4">Agregar colaborador</h3>
