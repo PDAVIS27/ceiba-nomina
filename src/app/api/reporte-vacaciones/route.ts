@@ -2,19 +2,18 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { balanceProvisiones } from "@/lib/provisiones";
-import { mesesEntre } from "@/lib/dateUtils";
 import { generarPDFReporteVacaciones, type FilaReporteVacaciones } from "@/lib/pdfPreplanilla";
 import { NextResponse } from "next/server";
 
 /**
  * Reporte de vacaciones de toda la empresa, en PDF (un reglón por
- * colaborador ACTIVO): saldo acumulado y vacaciones ya disfrutadas, en días
- * y en córdobas/dólares — mismos números que ya se ven en la tarjeta
+ * colaborador ACTIVO): vacaciones acumuladas, disfrutadas y saldo, en días y
+ * en córdobas/dólares — mismos números que ya se ven en la tarjeta
  * "Vacaciones" del detalle de cada colaborador (ver balanceProvisiones() en
- * src/lib/provisiones.ts), más una columna de referencia legal ("Según CT":
- * 2.5 días por mes completo trabajado, Art. 76-82 CT) para poder contrastar
- * de un vistazo si el acumulado real de Ceiba cuadra con lo que marca la
- * ley — ver generarPDFReporteVacaciones() en src/lib/pdfPreplanilla.ts.
+ * src/lib/provisiones.ts, que reconstruye sobre la marcha los días de
+ * comprobantes corridos antes de que esa columna existiera, así que el
+ * acumulado siempre sale correcto según el Art. 76-82 CT aunque no se haya
+ * corrido el script de backfill).
  */
 export async function GET() {
   const session = await getServerSession(authOptions);
@@ -42,7 +41,6 @@ export async function GET() {
       nombre: e.fullName,
       puesto: e.role,
       fechaIngreso: new Date(e.startDate),
-      mesesTrabajados: mesesEntre(new Date(e.startDate), hoy),
       acumuladoDias: b.vacacionesDiasAcumulado,
       disfrutadoDias: b.vacacionesDiasTomado,
       saldoDias: b.vacacionesDiasSaldo,

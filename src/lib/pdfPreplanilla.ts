@@ -788,11 +788,10 @@ export interface FilaReporteVacaciones {
   nombre: string;
   puesto: string;
   fechaIngreso: Date;
-  // Meses completos trabajados desde que ingresó hasta la fecha de corte
-  // (ver mesesEntre() en src/lib/dateUtils.ts) — es la base de la columna
-  // "Corresponde según CT", NO el acumulado real que lleva en Ceiba (ese es
-  // acumuladoDias).
-  mesesTrabajados: number;
+  // Vacaciones acumuladas, disfrutadas y de saldo — en DÍAS. Ya vienen
+  // calculadas (ver balanceProvisiones() en src/lib/provisiones.ts, que
+  // reconstruye sobre la marcha los días de comprobantes viejos si hiciera
+  // falta) — este archivo solo las dibuja en la tabla.
   acumuladoDias: number;
   disfrutadoDias: number;
   saldoDias: number;
@@ -808,20 +807,17 @@ export interface DatosReporteVacacionesPDF {
 
 /**
  * Reporte de vacaciones de toda la empresa, en PDF — pensado para revisar de
- * un vistazo (o entregarle a un contador) el saldo de cada colaborador, con
- * una columna de referencia que muestra cuánto correspondería según la ley
- * (Art. 76-82 CT: 2.5 días por cada mes completo trabajado, 30 días al año)
- * junto al acumulado real que lleva Ceiba — para poder contrastar los dos
- * sin tener que hacer la cuenta a mano. En hoja horizontal (landscape) para
- * que quepan todas las columnas con buen tamaño de letra.
+ * un vistazo (o entregarle a un contador) cuánto tiene acumulado, disfrutado
+ * y de saldo cada colaborador.
  */
 export async function generarPDFReporteVacaciones(datos: DatosReporteVacacionesPDF): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
-  // Letter en horizontal — más ancho para que quepan las 7 columnas de datos
-  // sin apretar demasiado la letra.
+  // Letter en horizontal — con 7 columnas (nombre, puesto, ingreso y 4 de
+  // números) no cabe cómodo en vertical sin apretar la letra ni encimar
+  // columnas.
   const pageWidth = PageSizes.Letter[1];
   const pageHeight = PageSizes.Letter[0];
   const margin = 40;
@@ -829,16 +825,14 @@ export async function generarPDFReporteVacaciones(datos: DatosReporteVacacionesP
   const tableRight = pageWidth - margin;
   const filaAlto = 20;
 
-  // Columnas: Colaborador | Puesto | Ingreso | Meses | Según CT (2.5/mes) |
-  // Acumulado (Ceiba) | Disfrutado | Saldo (días) | Saldo (monto)
+  // Columnas: Colaborador | Puesto | Ingreso | Vacaciones acumuladas |
+  // Vacaciones disfrutadas | Saldo (días) | Saldo (monto)
   const colColaborador = margin + 4;
-  const colPuesto = margin + 150;
-  const colIngreso = margin + 260;
-  const colMesesRight = margin + 345;
-  const colSegunCtRight = margin + 420;
-  const colAcumuladoRight = margin + 495;
-  const colDisfrutadoRight = margin + 565;
-  const colSaldoDiasRight = margin + 635;
+  const colPuesto = margin + 164;
+  const colIngreso = margin + 264;
+  const colAcumuladoRight = margin + 444;
+  const colDisfrutadoRight = margin + 554;
+  const colSaldoDiasRight = margin + 644;
   const colSaldoMontoRight = tableRight;
 
   let page = pdf.addPage([pageWidth, pageHeight]);
@@ -880,10 +874,8 @@ export async function generarPDFReporteVacaciones(datos: DatosReporteVacacionesP
     texto("Colaborador", colColaborador, y, { size: 7.5, bold: true, color: DIM });
     texto("Puesto", colPuesto, y, { size: 7.5, bold: true, color: DIM });
     texto("Ingreso", colIngreso, y, { size: 7.5, bold: true, color: DIM });
-    textoDer("Meses", colMesesRight, y, { size: 7.5, bold: true, color: DIM });
-    textoDer("Según CT", colSegunCtRight, y, { size: 7.5, bold: true, color: DIM });
-    textoDer("Acum. Ceiba", colAcumuladoRight, y, { size: 7.5, bold: true, color: DIM });
-    textoDer("Disfrutado", colDisfrutadoRight, y, { size: 7.5, bold: true, color: DIM });
+    textoDer("Vacaciones acumuladas", colAcumuladoRight, y, { size: 7.5, bold: true, color: DIM });
+    textoDer("Vacaciones disfrutadas", colDisfrutadoRight, y, { size: 7.5, bold: true, color: DIM });
     textoDer("Saldo (días)", colSaldoDiasRight, y, { size: 7.5, bold: true, color: DIM });
     textoDer("Saldo", colSaldoMontoRight, y, { size: 7.5, bold: true, color: DIM });
     y -= 6;
@@ -902,10 +894,8 @@ export async function generarPDFReporteVacaciones(datos: DatosReporteVacacionesP
       texto(datos.empresa, margin, y, { size: 10, bold: true });
       y -= 13;
       textoMultilinea(
-        "Según el Código del Trabajo de Nicaragua (Art. 76-82), un colaborador acumula 2.5 días de vacaciones por " +
-          "cada mes completo trabajado (30 días al año). La columna \"Según CT\" es esa referencia legal; \"Acum. " +
-          "Ceiba\" es lo que el sistema lleva acumulado de verdad según las planillas ya corridas — compáralas para " +
-          "revisar el saldo de cada colaborador.",
+        "Vacaciones acumuladas y disfrutadas de cada colaborador activo, según el Código del Trabajo de Nicaragua " +
+          "(Art. 76-82: 2.5 días por cada mes completo trabajado, 30 días al año).",
         margin,
         tableRight - margin
       );
@@ -935,14 +925,11 @@ export async function generarPDFReporteVacaciones(datos: DatosReporteVacacionesP
       nuevaPagina();
     }
 
-    const segunCt = round2(f.mesesTrabajados * 2.5);
     const saldoBajo = f.saldoDias < 0;
 
     texto(f.nombre, colColaborador, y, { size: 8 });
     texto(f.puesto, colPuesto, y, { size: 8 });
     texto(f.fechaIngreso.toLocaleDateString("es-NI"), colIngreso, y, { size: 8 });
-    textoDer(`${f.mesesTrabajados}`, colMesesRight, y, { size: 8 });
-    textoDer(`${segunCt.toFixed(2)} d`, colSegunCtRight, y, { size: 8 });
     textoDer(`${f.acumuladoDias.toFixed(2)} d`, colAcumuladoRight, y, { size: 8 });
     textoDer(`${f.disfrutadoDias.toFixed(2)} d`, colDisfrutadoRight, y, { size: 8 });
     textoDer(`${f.saldoDias.toFixed(2)} d`, colSaldoDiasRight, y, {

@@ -28,6 +28,8 @@ import {
   provisionVacacionesPorDias,
   diasVacacionesPorDias,
   provisionIndemnizacionPorDias,
+  diasDelPeriodoPorPeriodicidad,
+  normalizarPeriodicidad,
   RETENCION_SERVICIOS_PROFESIONALES,
   type TipoContratoKey,
 } from "@/lib/payroll";
@@ -148,6 +150,7 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
         provisionVacaciones: true,
         diasVacaciones: true,
         provisionIndemnizacion: true,
+        periodicidad: true,
         createdAt: true,
         period: { select: { periodEnd: true } },
       },
@@ -157,7 +160,23 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
 
   const aguinaldoDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.provisionAguinaldo), 0));
   const vacacionesDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.provisionVacaciones), 0));
-  const vacacionesDiasDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.diasVacaciones), 0));
+  // Reconstruye sobre la marcha los días de un comprobante que se corrió
+  // ANTES de que `diasVacaciones` existiera como columna (quedó en 0 aunque
+  // sí acumuló en córdobas, ver provisionVacaciones > 0) — a partir de la
+  // `periodicidad` que ese comprobante ya tenía guardada, con la misma
+  // fórmula que calcularPeriodo() habría usado en su momento (ver
+  // diasDelPeriodoPorPeriodicidad() en src/lib/payroll.ts). Así el saldo
+  // siempre sale correcto sin depender de correr el script de backfill —
+  // ese script solo hace falta para que la tabla de histórico por período
+  // (que sí lee diasVacaciones directo de la base) también se vea corregida.
+  const vacacionesDiasDePlanillas = round2(
+    payslips.reduce((a, p) => {
+      const diasGuardados = Number(p.diasVacaciones);
+      if (diasGuardados > 0 || Number(p.provisionVacaciones) === 0) return a + diasGuardados;
+      const diasDelPeriodo = diasDelPeriodoPorPeriodicidad(normalizarPeriodicidad(p.periodicidad));
+      return a + diasVacacionesPorDias(diasDelPeriodo);
+    }, 0)
+  );
   const indemnizacionDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.provisionIndemnizacion), 0));
 
   // Prorrateo del tramo final: desde el día siguiente al fin de la última

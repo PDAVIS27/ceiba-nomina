@@ -317,6 +317,28 @@ export function normalizarPeriodicidad(raw: unknown): PeriodicidadKey {
   return "MENSUAL";
 }
 
+/**
+ * Días de referencia de UN período según su periodicidad (30/15/7/5/7.5) —
+ * única fuente de verdad para esta tabla, usada por calcularPeriodo() de
+ * abajo y también por provisiones.ts para reconstruir diasVacaciones en
+ * comprobantes que se corrieron ANTES de que ese campo existiera (ver
+ * comentario de vacacionesDiasDePlanillas en balanceProvisiones()).
+ */
+export function diasDelPeriodoPorPeriodicidad(periodicidad: PeriodicidadKey): number {
+  switch (periodicidad) {
+    case "SEMANAL_4":
+      return 7.5;
+    case "SEMANAL_5":
+      return 5;
+    case "SEMANAL":
+      return 7;
+    case "QUINCENAL":
+      return 15;
+    default:
+      return 30; // MENSUAL
+  }
+}
+
 export function calcularPeriodo(params: {
   // SIEMPRE el salario mensual de referencia, sin importar `periodicidad` —
   // nunca lo dividas tú mismo antes de llamar esta función. Si
@@ -420,16 +442,7 @@ export function calcularPeriodo(params: {
   // días dan exactamente lo mismo que provisionAguinaldo()/Vacaciones()/
   // Indemnizacion() de siempre (salarioMensual/360 × 30 = salarioMensual/12),
   // así que MENSUAL queda bit a bit igual que antes de este cambio.
-  const diasDelPeriodo =
-    periodicidad === "SEMANAL_4"
-      ? 7.5
-      : periodicidad === "SEMANAL_5"
-        ? 5
-        : periodicidad === "SEMANAL"
-          ? 7
-          : periodicidad === "QUINCENAL"
-            ? 15
-            : 30;
+  const diasDelPeriodo = diasDelPeriodoPorPeriodicidad(periodicidad);
   // Solo la BASE salarial se prorratea — horas extra, comisiones,
   // retroactivos, viáticos y otras deducciones ya vienen como montos de ESTE
   // período (así lo pide la plantilla de Excel), no se tocan.
