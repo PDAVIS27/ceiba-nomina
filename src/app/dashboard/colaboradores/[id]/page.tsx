@@ -262,6 +262,12 @@ export default async function ColaboradorDetallePage({
         </div>
       )}
 
+      <div className="mb-8 -mt-4">
+        <Link href={`/dashboard/colaboradores/${employee.id}/diagnostico`} className="text-gold text-xs hover:underline">
+          Ver de dónde sale el acumulado de vacaciones (días) →
+        </Link>
+      </div>
+
       <section className="bg-panel border border-line rounded-xl p-6 mb-6">
         <h3 className="font-serif text-lg font-semibold mb-4">Histórico de provisiones por período</h3>
         {payslips.length === 0 && (
