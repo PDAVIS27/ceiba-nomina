@@ -28,8 +28,6 @@ import {
   provisionVacacionesPorDias,
   diasVacacionesPorDias,
   provisionIndemnizacionPorDias,
-  diasDelPeriodoPorPeriodicidad,
-  normalizarPeriodicidad,
   RETENCION_SERVICIOS_PROFESIONALES,
   type TipoContratoKey,
 } from "@/lib/payroll";
@@ -148,9 +146,7 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
       select: {
         provisionAguinaldo: true,
         provisionVacaciones: true,
-        diasVacaciones: true,
         provisionIndemnizacion: true,
-        periodicidad: true,
         createdAt: true,
         period: { select: { periodEnd: true } },
       },
@@ -160,23 +156,6 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
 
   const aguinaldoDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.provisionAguinaldo), 0));
   const vacacionesDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.provisionVacaciones), 0));
-  // Reconstruye sobre la marcha los días de un comprobante que se corrió
-  // ANTES de que `diasVacaciones` existiera como columna (quedó en 0 aunque
-  // sí acumuló en córdobas, ver provisionVacaciones > 0) — a partir de la
-  // `periodicidad` que ese comprobante ya tenía guardada, con la misma
-  // fórmula que calcularPeriodo() habría usado en su momento (ver
-  // diasDelPeriodoPorPeriodicidad() en src/lib/payroll.ts). Así el saldo
-  // siempre sale correcto sin depender de correr el script de backfill —
-  // ese script solo hace falta para que la tabla de histórico por período
-  // (que sí lee diasVacaciones directo de la base) también se vea corregida.
-  const vacacionesDiasDePlanillas = round2(
-    payslips.reduce((a, p) => {
-      const diasGuardados = Number(p.diasVacaciones);
-      if (diasGuardados > 0 || Number(p.provisionVacaciones) === 0) return a + diasGuardados;
-      const diasDelPeriodo = diasDelPeriodoPorPeriodicidad(normalizarPeriodicidad(p.periodicidad));
-      return a + diasVacacionesPorDias(diasDelPeriodo);
-    }, 0)
-  );
   const indemnizacionDePlanillas = round2(payslips.reduce((a, p) => a + Number(p.provisionIndemnizacion), 0));
 
   // Prorrateo del tramo final: desde el día siguiente al fin de la última
@@ -186,7 +165,6 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
   let diasProrrateados = 0;
   let aguinaldoProrrateo = 0;
   let vacacionesProrrateo = 0;
-  let vacacionesDiasProrrateo = 0;
   let indemnizacionProrrateo = 0;
 
   // Employee.acumulaPrestaciones decide, sin importar el tipo de contrato
@@ -211,7 +189,6 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
         diasProrrateados = dias;
         aguinaldoProrrateo = provisionAguinaldoPorDias(salario, dias);
         vacacionesProrrateo = provisionVacacionesPorDias(salario, dias);
-        vacacionesDiasProrrateo = diasVacacionesPorDias(dias);
         indemnizacionProrrateo = provisionIndemnizacionPorDias(salario, mesesAlIniciarTramo, dias);
       }
     }
@@ -219,8 +196,34 @@ export async function balanceProvisiones(employeeId: string, hasta: Date = new D
 
   const aguinaldoAcumulado = round2(aguinaldoDePlanillas + aguinaldoProrrateo);
   const vacacionesAcumulado = round2(vacacionesDePlanillas + vacacionesProrrateo);
-  const vacacionesDiasAcumulado = round2(vacacionesDiasDePlanillas + vacacionesDiasProrrateo);
   const indemnizacionAcumulada = round2(indemnizacionDePlanillas + indemnizacionProrrateo);
+
+  // vacacionesDiasAcumulado: a diferencia del monto en córdobas de arriba
+  // (que sí depende de sumar lo que cada planilla aprobada provisionó, porque
+  // el salario de referencia pudo cambiar entre una y otra), los DÍAS de
+  // vacaciones acumulados son, por ley, un concepto puramente de TIEMPO
+  // trabajado (Art. 76-82 CT: 2.5 días por cada mes completo trabajado desde
+  // el ingreso). No dependen de cuántas planillas se hayan corrido, de qué
+  // periodicidad se haya seleccionado en cada una, ni de si una planilla
+  // cubrió medio mes o un mes completo — eso solo afecta CÓMO se reparte el
+  // pago, no cuánto tiempo lleva trabajando la persona. Por eso se calculan
+  // directo desde la fecha de ingreso hasta la fecha de corte, con la misma
+  // convención de 30 días por mes que usa el resto de la plataforma.
+  //
+  // Antes esto se sumaba planilla por planilla (reconstruyendo con la
+  // periodicidad de cada una los comprobantes viejos que no tenían
+  // `diasVacaciones` guardado) más un prorrateo del tramo final — pero esa
+  // suma se puede inflar cuando a un colaborador se le corrieron planillas
+  // parciales (de arranque, por ejemplo) con una periodicidad que no
+  // correspondía a lo que esa planilla realmente cubría en el calendario
+  // (ej. una quincena corrida como "Mensual"): cada una de esas planillas
+  // sumaba un mes completo de días aunque el tiempo real transcurrido fuera
+  // menor, duplicando días entre planillas consecutivas. Calcularlo directo
+  // desde el ingreso evita por completo ese problema, sin importar cuántas
+  // planillas parciales se hayan corrido ni cómo se hayan etiquetado.
+  const diasDesdeIngreso = employee ? diasEntre360(new Date(employee.startDate), hasta) + 1 : 0;
+  const vacacionesDiasAcumulado =
+    employee && acumula && diasDesdeIngreso > 0 ? diasVacacionesPorDias(diasDesdeIngreso) : 0;
 
   const aguinaldoPagado = round2(
     movimientos.filter((m) => m.tipo === "AGUINALDO").reduce((a, m) => a + Number(m.amount), 0)

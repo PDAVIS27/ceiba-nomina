@@ -1,4 +1,16 @@
 /**
+ * NOTA (dic-2026): el "Vacaciones acumuladas" que ve el colaborador en el
+ * balance, el reporte y el diagnóstico YA NO se calcula sumando el campo
+ * `diasVacaciones` de cada planilla — ahora se calcula directo desde la
+ * fecha de ingreso (ver balanceProvisiones() en src/lib/provisiones.ts).
+ * Por eso este script ya no hace falta para corregir ese total, y además
+ * puede dar un resultado incorrecto si a algún colaborador se le corrió una
+ * planilla parcial (medio mes) con una periodicidad que no correspondía a
+ * ese período (ej. un caso real: una quincena corrida como "Mensual" quedó
+ * sobre-contada). Si se necesita de todas formas (por ejemplo para que la
+ * tabla de histórico muestre un número en vez de 0 en comprobantes viejos),
+ * revisar primero caso por caso con --dry-run.
+ *
  * Backfill de UNA SOLA VEZ: recalcula Payslip.diasVacaciones para planillas
  * ya aprobadas (o en borrador) que se corrieron ANTES de que esta columna
  * existiera en Ceiba — esas quedaron con 0 días guardados (aunque su monto

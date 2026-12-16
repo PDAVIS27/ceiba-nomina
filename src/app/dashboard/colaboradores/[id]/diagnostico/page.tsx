@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { diasVacacionesPorDias, diasDelPeriodoPorPeriodicidad, normalizarPeriodicidad } from "@/lib/payroll";
+import { diasVacacionesPorDias } from "@/lib/payroll";
 import { diasEntre360 } from "@/lib/dateUtils";
 import Link from "next/link";
 
@@ -16,13 +16,24 @@ function f(d: Date | null | undefined): string {
 }
 
 /**
- * Página de SOLO LECTURA — versión en pantalla de scripts/diagnostico-vacaciones.js,
- * para que Jared pueda ver exactamente de dónde sale el "Vacaciones
- * acumuladas" de un colaborador sin tener que usar una terminal. Reutiliza
- * las mismas funciones que balanceProvisiones() en src/lib/provisiones.ts —
- * si algún día esa lógica cambia, esta pantalla cambia con ella
- * automáticamente (no hay fórmulas duplicadas aquí, solo se muestran los
- * mismos pasos con más detalle).
+ * Página de SOLO LECTURA — versión en pantalla de los mismos pasos que hace
+ * balanceProvisiones() en src/lib/provisiones.ts, para que Jared pueda ver
+ * de dónde sale el "Vacaciones acumuladas" de un colaborador sin tener que
+ * usar una terminal.
+ *
+ * IMPORTANTE (cambio hecho tras el caso de Alber, dic-2026): "Vacaciones
+ * acumuladas" (en DÍAS) ya NO se calcula sumando lo que cada planilla
+ * aprobada registró — se calcula directo desde la fecha de ingreso hasta la
+ * fecha de corte (Art. 76-82 CT: 2.5 días por cada mes completo trabajado).
+ * Por qué: antes, si a un colaborador se le corrían planillas parciales (de
+ * arranque, por ejemplo medio mes corrido como si fuera un mes completo), la
+ * suma por planilla terminaba contando más días de los que en realidad
+ * habían pasado desde que la persona entró a trabajar. Calcularlo directo
+ * desde el ingreso evita ese problema sin importar cuántas planillas
+ * parciales se hayan corrido ni con qué periodicidad se hayan etiquetado.
+ * La tabla de planillas de abajo se deja solo como referencia de lo que se
+ * ha pagado en córdobas/dólares en cada planilla — ya no se usa para sacar
+ * el total de días.
  */
 export default async function DiagnosticoVacacionesPage({ params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -49,35 +60,11 @@ export default async function DiagnosticoVacacionesPage({ params }: { params: { 
     orderBy: { createdAt: "asc" },
   });
 
-  // Mismo cálculo, fila por fila, que hace balanceProvisiones() — ver el
-  // comentario de vacacionesDiasDePlanillas ahí.
-  const filasPlanillas = payslips.map((ps) => {
-    const diasGuardados = Number(ps.diasVacaciones);
-    const provVac = Number(ps.provisionVacaciones);
-    const seReconstruye = diasGuardados === 0 && provVac > 0;
-    const diasAporte = seReconstruye
-      ? diasVacacionesPorDias(diasDelPeriodoPorPeriodicidad(normalizarPeriodicidad(ps.periodicidad)))
-      : diasGuardados;
-    return { ps, diasGuardados, provVac, seReconstruye, diasAporte };
-  });
-  const sumaReconstruida = round2(filasPlanillas.reduce((a, r) => a + r.diasAporte, 0));
-
   const hoy = new Date();
-  const fechasCobertura = payslips.map((p) => p.period.periodEnd ?? p.period.createdAt);
-  const ultimaFechaCubierta =
-    fechasCobertura.length > 0 ? new Date(Math.max(...fechasCobertura.map((d) => d.getTime()))) : null;
-  const desde = ultimaFechaCubierta
-    ? new Date(ultimaFechaCubierta.getTime() + 24 * 60 * 60 * 1000)
-    : new Date(employee.startDate);
+  const diasDesdeIngreso = diasEntre360(new Date(employee.startDate), hoy) + 1;
+  const totalAcumulado =
+    employee.acumulaPrestaciones && diasDesdeIngreso > 0 ? diasVacacionesPorDias(diasDesdeIngreso) : 0;
 
-  let diasTramo = 0;
-  let diasVacTramo = 0;
-  if (employee.acumulaPrestaciones && desde <= hoy) {
-    diasTramo = diasEntre360(desde, hoy) + 1;
-    diasVacTramo = diasVacacionesPorDias(diasTramo);
-  }
-
-  const totalAcumulado = round2(sumaReconstruida + diasVacTramo);
   const totalTomado = round2(movimientos.reduce((a, m) => a + Number(m.dias ?? 0), 0));
   const saldo = round2(totalAcumulado - totalTomado);
 
@@ -94,9 +81,29 @@ export default async function DiagnosticoVacacionesPage({ params }: { params: { 
       </p>
 
       <section className="bg-panel border border-line rounded-xl p-5 mb-5">
+        <h3 className="font-serif text-base font-semibold mb-3">Antigüedad (así se calculan los días)</h3>
+        <p className="text-sm">Fecha de ingreso: <strong>{f(employee.startDate)}</strong></p>
+        <p className="text-sm">Fecha de corte (hoy): <strong>{f(hoy)}</strong></p>
+        <p className="text-sm">Días transcurridos (convención 30 días por mes): <strong>{diasDesdeIngreso}</strong></p>
+        <p className="text-sm mt-2">
+          Vacaciones acumuladas = {diasDesdeIngreso} días ÷ 12 ={" "}
+          <strong>{totalAcumulado.toFixed(2)} días</strong>
+        </p>
+      </section>
+
+      <section className="bg-panel border border-line rounded-xl p-5 mb-5">
+        <h3 className="font-serif text-base font-semibold mb-1">Total "Vacaciones acumuladas"</h3>
+        <p className="text-2xl font-serif font-semibold text-emerald">{totalAcumulado.toFixed(2)} días</p>
+      </section>
+
+      <section className="bg-panel border border-line rounded-xl p-5 mb-5">
         <h3 className="font-serif text-base font-semibold mb-3">
-          Comprobantes de planillas aprobadas ({payslips.length})
+          Comprobantes de planillas aprobadas ({payslips.length}) — solo de referencia
         </h3>
+        <p className="text-inkfaint text-xs mb-3">
+          Esta tabla ya NO se usa para calcular los días acumulados (ver arriba) — se deja solo para ver cuánto se
+          provisionó en córdobas/dólares en cada planilla.
+        </p>
         {payslips.length === 0 && <p className="text-inkfaint text-sm">Ninguno todavía.</p>}
         {payslips.length > 0 && (
           <table className="w-full text-xs">
@@ -107,45 +114,25 @@ export default async function DiagnosticoVacacionesPage({ params }: { params: { 
                 <th className="pb-2 pr-2">Periodicidad</th>
                 <th className="pb-2 pr-2">Fin de período</th>
                 <th className="pb-2 pr-2 text-right">Provisión vacac. (C$/US$)</th>
-                <th className="pb-2 pr-2 text-right">Días guardados</th>
-                <th className="pb-2 text-right">Días que se usan</th>
+                <th className="pb-2 text-right">Días guardados</th>
               </tr>
             </thead>
             <tbody>
-              {filasPlanillas.map(({ ps, diasGuardados, provVac, seReconstruye, diasAporte }) => (
+              {payslips.map((ps) => (
                 <tr key={ps.id} className="border-b border-line">
                   <td className="py-2 pr-2">{ps.period.label}</td>
                   <td className="py-2 pr-2">{ps.period.tipo}</td>
                   <td className="py-2 pr-2">{ps.periodicidad}</td>
-                  <td className="py-2 pr-2">{f(ps.period.periodEnd) === "—" ? `${f(ps.period.createdAt)} (createdAt, sin periodEnd)` : f(ps.period.periodEnd)}</td>
-                  <td className="py-2 pr-2 text-right">{provVac.toFixed(2)}</td>
-                  <td className="py-2 pr-2 text-right">{diasGuardados.toFixed(2)}</td>
-                  <td className="py-2 text-right font-medium" style={seReconstruye ? { color: "#b8860b" } : undefined}>
-                    {diasAporte.toFixed(2)} {seReconstruye && "(reconstruido)"}
+                  <td className="py-2 pr-2">
+                    {f(ps.period.periodEnd) === "—" ? `${f(ps.period.createdAt)} (createdAt, sin periodEnd)` : f(ps.period.periodEnd)}
                   </td>
+                  <td className="py-2 pr-2 text-right">{Number(ps.provisionVacaciones).toFixed(2)}</td>
+                  <td className="py-2 text-right">{Number(ps.diasVacaciones).toFixed(2)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-        <p className="text-inkfaint text-xs mt-3">
-          Suma de esta sección: <strong>{sumaReconstruida.toFixed(2)} días</strong>
-        </p>
-      </section>
-
-      <section className="bg-panel border border-line rounded-xl p-5 mb-5">
-        <h3 className="font-serif text-base font-semibold mb-3">Tramo prorrateado (desde la última cobertura hasta hoy)</h3>
-        <p className="text-sm">Última fecha cubierta por una planilla aprobada: <strong>{ultimaFechaCubierta ? f(ultimaFechaCubierta) : "ninguna — usa fecha de ingreso"}</strong></p>
-        <p className="text-sm">Desde: <strong>{f(desde)}</strong> &nbsp;·&nbsp; Hasta (hoy): <strong>{f(hoy)}</strong></p>
-        <p className="text-sm">Días del tramo (convención 30/360): <strong>{diasTramo}</strong></p>
-        <p className="text-sm">Días de vacaciones de ese tramo: <strong>{diasVacTramo.toFixed(2)}</strong></p>
-      </section>
-
-      <section className="bg-panel border border-line rounded-xl p-5 mb-5">
-        <h3 className="font-serif text-base font-semibold mb-1">Total "Vacaciones acumuladas"</h3>
-        <p className="text-2xl font-serif font-semibold text-emerald">
-          {sumaReconstruida.toFixed(2)} + {diasVacTramo.toFixed(2)} = {totalAcumulado.toFixed(2)} días
-        </p>
       </section>
 
       <section className="bg-panel border border-line rounded-xl p-5 mb-5">
