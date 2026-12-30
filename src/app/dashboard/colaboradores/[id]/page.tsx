@@ -312,6 +312,7 @@ export default async function ColaboradorDetallePage({
                 <th className="pb-2">Tipo</th>
                 <th className="pb-2 text-right">Monto</th>
                 <th className="pb-2">Nota</th>
+                <th className="pb-2"></th>
               </tr>
             </thead>
             <tbody>
@@ -323,6 +324,13 @@ export default async function ColaboradorDetallePage({
                   </td>
                   <td className="py-2.5 text-right font-mono">{money(Number(m.amount), employee.moneda)}</td>
                   <td className="py-2.5 text-xs text-inkdim">{m.note}</td>
+                  <td className="py-2.5 text-right">
+                    {m.tipo === "VACACIONES" && (
+                      <a href={`/api/boleta-vacaciones/${m.id}`} className="text-gold text-xs hover:underline whitespace-nowrap">
+                        Boleta para firmar ↓
+                      </a>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

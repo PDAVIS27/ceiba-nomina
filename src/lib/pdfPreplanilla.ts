@@ -387,6 +387,150 @@ export async function generarPDFLiquidacion(datos: {
   return pdf.save();
 }
 
+export interface DatosBoletaVacacionesPDF {
+  empresa: string;
+  colaborador: string;
+  puesto: string;
+  cedula?: string | null;
+  fecha: Date;
+  dias: number;
+  note?: string | null;
+  // Saldo de vacaciones (en días) del colaborador A LA FECHA EN QUE SE
+  // GENERA esta boleta — no "antes/después de este movimiento específico",
+  // porque puede haber otros movimientos más nuevos. Es solo de referencia
+  // para quien firma, no cambia lo que certifica la boleta (fecha + días).
+  saldoDiasActual: number;
+  generadoEl: Date;
+}
+
+/**
+ * Boleta de un solo movimiento de vacaciones tomadas — para que el
+ * colaborador la firme como constancia de que tomó esos días. Carta
+ * vertical, una sola página, con espacio de firma al final.
+ */
+export async function generarPDFBoletaVacaciones(datos: DatosBoletaVacacionesPDF): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
+
+  const pageWidth = PageSizes.Letter[0];
+  const pageHeight = PageSizes.Letter[1];
+  const margin = 50;
+  const tableLeft = margin;
+  const tableRight = pageWidth - margin;
+  const page = pdf.addPage([pageWidth, pageHeight]);
+  let y = pageHeight - margin;
+
+  function texto(t: string, x: number, yy: number, opts: { size?: number; bold?: boolean; color?: any } = {}) {
+    page.drawText(t, { x, y: yy, size: opts.size ?? 9.5, font: opts.bold ? fontBold : font, color: opts.color ?? INK });
+  }
+  function textoDer(t: string, xRight: number, yy: number, opts: { size?: number; bold?: boolean; color?: any } = {}) {
+    const size = opts.size ?? 9.5;
+    const f = opts.bold ? fontBold : font;
+    texto(t, xRight - f.widthOfTextAtSize(t, size), yy, opts);
+  }
+  function hline(x1: number, x2: number, yy: number, color = LINE, thickness = 0.75) {
+    page.drawLine({ start: { x: x1, y: yy }, end: { x: x2, y: yy }, thickness, color });
+  }
+  function textoMultilinea(t: string, x: number, ancho: number, size = 9, color = INK) {
+    const palabras = t.split(" ");
+    let linea = "";
+    for (const palabra of palabras) {
+      const prueba = linea ? `${linea} ${palabra}` : palabra;
+      if (font.widthOfTextAtSize(prueba, size) > ancho && linea) {
+        texto(linea, x, y, { size, color });
+        y -= size + 4;
+        linea = palabra;
+      } else {
+        linea = prueba;
+      }
+    }
+    if (linea) {
+      texto(linea, x, y, { size, color });
+      y -= size + 4;
+    }
+  }
+
+  // ---------- Encabezado ----------
+  dibujarLogoCeiba(page, margin, y + 4, 20);
+  texto("CEIBA", margin + 24, y - 8, { size: 16, bold: true, color: EMERALD });
+  textoDer(`Generado: ${datos.generadoEl.toLocaleString("es-NI")}`, tableRight, y + 5, { size: 8, color: DIM });
+  y -= 30;
+  texto("BOLETA DE VACACIONES", margin, y, { size: 14, bold: true, color: EMERALD });
+  y -= 18;
+  texto(datos.empresa, margin, y, { size: 10, bold: true });
+  y -= 22;
+  hline(tableLeft, tableRight, y, INK, 1.2);
+  y -= 24;
+
+  // ---------- Datos del colaborador ----------
+  texto("Colaborador", margin, y, { size: 7.5, bold: true, color: DIM });
+  y -= 14;
+  texto(datos.colaborador, margin, y, { size: 12, bold: true });
+  y -= 16;
+  texto(datos.puesto + (datos.cedula ? `  ·  Cédula ${datos.cedula}` : ""), margin, y, { size: 9, color: DIM });
+  y -= 28;
+
+  // ---------- Caja: fecha y días tomados ----------
+  const cajaAlto = 56;
+  page.drawRectangle({
+    x: tableLeft,
+    y: y - cajaAlto,
+    width: tableRight - tableLeft,
+    height: cajaAlto,
+    color: rgb(0.93, 0.96, 0.94),
+    borderColor: EMERALD,
+    borderWidth: 1,
+  });
+  const mitad = tableLeft + (tableRight - tableLeft) / 2;
+  texto("Fecha", tableLeft + 16, y - 20, { size: 8, color: DIM });
+  texto(datos.fecha.toLocaleDateString("es-NI", { day: "2-digit", month: "long", year: "numeric" }), tableLeft + 16, y - 38, {
+    size: 13,
+    bold: true,
+  });
+  texto("Días de vacaciones tomados", mitad + 16, y - 20, { size: 8, color: DIM });
+  texto(`${Number(datos.dias).toFixed(2)} días`, mitad + 16, y - 38, { size: 13, bold: true, color: EMERALD });
+  page.drawLine({ start: { x: mitad, y: y - 10 }, end: { x: mitad, y: y - cajaAlto + 10 }, thickness: 0.75, color: LINE });
+  y -= cajaAlto + 20;
+
+  if (datos.note) {
+    texto("Nota", margin, y, { size: 7.5, bold: true, color: DIM });
+    y -= 13;
+    textoMultilinea(datos.note, margin, tableRight - margin, 9, INK);
+    y -= 6;
+  }
+
+  texto("Saldo de vacaciones a la fecha de esta boleta", margin, y, { size: 7.5, bold: true, color: DIM });
+  y -= 14;
+  texto(`${datos.saldoDiasActual.toFixed(2)} días`, margin, y, { size: 10, bold: true });
+  y -= 30;
+
+  hline(tableLeft, tableRight, y);
+  y -= 24;
+
+  // ---------- Declaración ----------
+  textoMultilinea(
+    `Yo, ${datos.colaborador}, hago constar que tomé ${Number(datos.dias).toFixed(2)} día(s) de vacaciones con fecha ` +
+      `${datos.fecha.toLocaleDateString("es-NI")}, correspondientes a mis vacaciones acumuladas de ley (Art. 76-82 del ` +
+      `Código del Trabajo de Nicaragua), y firmo la presente como constancia de haberlas disfrutado.`,
+    margin,
+    tableRight - margin,
+    9.5,
+    DIM
+  );
+  y -= 50;
+
+  // ---------- Firmas ----------
+  const firmaAncho = (tableRight - tableLeft - 40) / 2;
+  hline(margin, margin + firmaAncho, y);
+  hline(tableRight - firmaAncho, tableRight, y);
+  texto("Firma del colaborador", margin, y - 13, { size: 8, color: DIM });
+  texto(datos.colaborador, margin, y - 26, { size: 8 });
+  texto("Autorizado por / Recursos Humanos", tableRight - firmaAncho, y - 13, { size: 8, color: DIM });
+
+  return pdf.save();
+}
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
